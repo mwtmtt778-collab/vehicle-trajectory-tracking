@@ -1,0 +1,203 @@
+# 无人车轨迹跟踪 ROS 2 工作空间
+
+目标环境为 Ubuntu 22.04、ROS 2 Humble、Gazebo Fortress。核心算法、时延处理和 ROS 2 节点使用 **Python**。原有 C++ 代码负责 Gazebo 物理插件、仿真服务和三维显示。
+
+**已通过本机构建、回归测试、Gazebo 仿真和离线回放，尚未验证实车。**
+
+仿真和 CSV 离线回放共用同一个控制节点。`real.launch.py` 只读文件，不连接 GNSS、CAN 或厂家底盘，不发布 `/ctrl_cmd`。4、5 m/s 仅供仿真研究。
+
+[新电脑部署与更新](#deploy) · [车辆状态](src/common/tracking_interfaces/msg/VehicleState.msg) · [控制指令](src/common/tracking_interfaces/msg/ControlCommand.msg)
+
+## 目录
+
+```text
+.
+├── README.md
+├── pytest.ini
+└── src/
+    ├── common/
+    │   ├── tracking_interfaces/     ROS 2 自定义消息
+    │   ├── tracking_planning/       八字参考轨迹和局部匹配
+    │   ├── tracking_control/        Python 控制节点、纯追踪和预瞄控制
+    │   ├── tracking_delay/          状态、指令时延队列
+    │   ├── tracking_bringup/        launch 文件和 YAML 配置
+    │   └── tracking_tools/          论文数值计算和绘图
+    ├── simulation/
+    │   ├── vehicle_description/     生成 FR-07 Pro 的 SDF 模型
+    │   ├── vehicle_gazebo/          Fortress 服务、插件、可视化
+    │   └── vehicle_sim_bridge/      仿真真值和控制指令转换
+    └── real/
+        ├── vehicle_real_bridge/     现阶段只支持离线回放
+        └── vehicle_driver/          厂家驱动预留目录，尚无 ROS 包
+```
+
+`build/`、`install/` 和 `log/` 由 colcon 生成。新运行结果和本地依赖缓存不纳入 Git。私有资料、旧工程和历史实验数据仅保存在开发机。
+
+## 从哪里开始读代码
+
+1. [控制节点](src/common/tracking_control/tracking_control/control_node.py) 接收 `/vehicle/state`。按采样步处理状态时延，调用控制器，处理指令时延和限幅，返回 `/vehicle/command`。
+2. [路径模块](src/common/tracking_planning/tracking_planning/path.py) 按上次匹配位置在局部找点，避免八字交叉处跳段。
+3. [纯追踪](src/common/tracking_control/tracking_control/pure_pursuit.py) 和 [预瞄控制](src/common/tracking_control/tracking_control/preview_controller.py) 共用 [Python 调用接口](src/common/tracking_control/tracking_control/controller_base.py)。控制量为目标纵向速度和等效前轮转角，单位分别为 m/s 和 rad。
+4. [时延队列](src/common/tracking_delay/tracking_delay/channel.py) 以采样步号处理乱序和无新包情况。控制器与队列在同一进程运行。
+5. [仿真适配器](src/simulation/vehicle_sim_bridge/vehicle_sim_bridge/sim_bridge.py) 将命令送入 Gazebo。[离线适配器](src/real/vehicle_real_bridge/vehicle_real_bridge/replay.py) 只记录算出的命令，下一帧仍取自原文件。
+
+预瞄基线按目标速度计算增益，使用四维质心误差和含当前点的 201 个曲率样本。后轴中心误差独立统计。当前步长固定为 10 ms，仿真按步同步，不保证车载电脑能以 100 Hz 实时运行。
+
+## 构建与启动示例
+
+请从仓库根目录执行。下列命令使用系统 Python 包，避免用户目录中的 NumPy 与系统 SciPy 版本冲突。完整构建需要 ROS 2 Humble、colcon、NumPy、SciPy、Matplotlib、Fortress 开发库及 DART 插件、Qt5 Widgets 和 OpenGL/GLU 开发库。只运行离线回放时可跳过仿真包。
+
+```bash
+export PYTHONNOUSERSITE=1
+source /opt/ros/humble/setup.bash
+rosdep check --from-paths src --ignore-src
+colcon build --symlink-install
+source install/setup.bash
+```
+
+只做 CSV 回放时，直接按文末的[新电脑部署步骤](#deploy)构建，无需安装 Gazebo。
+
+### 回归测试
+
+```bash
+colcon test --return-code-on-test-failure
+colcon test-result --verbose
+```
+
+本次完整工作空间共 11 项测试。仅看到包完成构建不能说明测试已执行，应核对最终测试项数。当前测试不包含实车控制。
+
+### 仿真
+
+```bash
+# 默认使用 FR-07、八字、纯追踪、2 m/s、无通信时延
+ros2 launch tracking_bringup simulation.launch.py
+
+# 预瞄控制，仿真目标速度 4 m/s
+ros2 launch tracking_bringup simulation.launch.py controller:=preview speed:=4 experiment:=1
+
+# 保持控制器和速度不变，注入时延
+ros2 launch tracking_bringup simulation.launch.py controller:=preview speed:=4 experiment:=2
+```
+
+有桌面环境时可追加 `live:=true` 打开三维窗口。默认输出在当前目录的 `results/simulation/`，包括 CSV 和正常结束后生成的 HTML 回放。文件名包含控制器、目标速度、两段时延上限（步）与随机种子。中途退出或数据错误时保留未完成的 `.csv.partial`。CSV 的 `e_y` 为真值后轴横向误差，`delta_ref` 和 `delta_actual` 为目标和反馈转角，`v_ref` 和 `v` 为目标和实际速度。
+
+CSV 最后一行记录零速指令，此时实际车速可能仍接近目标速度。随后仿真继续执行零速指令，单独输出停车位移和末速，制动段不进入圈内误差统计。
+
+### 离线回放
+
+将自己的记录放在本地，按实际位置替换下方 CSV 路径。文末另有不依赖历史数据的最小示例。
+
+```bash
+ros2 launch tracking_bringup real.launch.py speed:=2.2 csv:="$HOME/vehicle-data/lap.csv"
+```
+
+CSV 需包含 `t,x,y,yaw,v`，可附带 `z,delta_actual,yaw_rate`。时间单位为秒，采样间隔 0.01 s。输入坐标已对齐到局部后轴中心，航向角使用弧度。原始经纬度和天线位置必须先转换。回放结果保存在 `results/real/offline_*.csv`，仅能分析给定状态下的算法输出。
+
+两个入口均限制为本机通信。仿真使用 ROS 域 89，回放使用域 90。同一域一次只启动一组实验。
+
+## 参数和实验
+
+配置位于 [tracking_bringup/config](src/common/tracking_bringup/config/)。新增车型时从 [车辆模板](src/common/tracking_bringup/config/vehicles/vehicle_template.yaml) 开始，先确认模型、定位参考点和接口兼容性。
+
+| 启动参数 | 当前选择 | 对应内容 |
+| --- | --- | --- |
+| `vehicle` | `fr07` | [车体参数](src/common/tracking_bringup/config/vehicles/fr07.yaml)，质心和侧偏刚度等仍为估计值 |
+| `controller` | `pure_pursuit`、`preview` | [前视距离或预瞄权重](src/common/tracking_bringup/config/controllers/) |
+| `trajectory` | `figure_eight` | [八字尺度](src/common/tracking_bringup/config/trajectories/figure_eight.yaml) |
+| `speed` | 2、2.2、4、5 | 目标速度，单位 m/s |
+| `experiment` | 1、2 | [时延上限和随机种子](src/common/tracking_bringup/config/experiments/) |
+
+实验 1 和 2 代表通信时延设置。做论文对照时，两次均需显式选择 `controller:=preview`，并保持速度、轨迹、模型和增益一致。实验 2 的默认上限是状态 2 步、指令 3 步，属于示例参数。实验 3 只是配置占位，启动入口未开放。
+
+PID、圆角矩形、预测转角序列补偿、事件触发、厂家驱动接入和实车安全联锁尚未实现。待车载机核实数据后再加入在线适配器。
+
+[论文复现脚本](src/common/tracking_tools/tracking_tools/paper2020.py) 可在加载工作空间后用 `python3 -m tracking_tools.paper2020` 运行。
+
+<a id="deploy"></a>
+
+## 新电脑如何部署？
+
+以下步骤适用于 **Ubuntu 22.04 + ROS 2 Humble** 的车载电脑。只编译 `src/common` 和 `src/real`，无需 Gazebo、Qt 或三维显示环境。下列命令在同一个 Bash 终端依次执行。
+
+> **本节验证的是离线环境。** 目前可从 CSV 读取后轴位姿并计算控制指令。厂家驱动、在线 GNSS 转换和实车安全联锁尚未接入。完成部署后仍不能直接控制车辆。
+
+### 1. 下载代码
+
+先安装 ROS 2 Humble，并确认有 Git、colcon 和 rosdep。缺少这些工具时，可在配置好 ROS 2 软件源后执行以下命令。
+
+```bash
+sudo apt update
+sudo apt install git python3-colcon-common-extensions python3-rosdep
+```
+
+私有仓库需要有读取权限。使用 GitHub CLI 时，先在新电脑执行 `gh auth login` 和 `gh auth setup-git` 完成 HTTPS 认证。已配置 Git 凭据的电脑可以直接克隆。
+
+```bash
+cd "$HOME"
+git clone https://github.com/mwtmtt778-collab/vehicle-trajectory-tracking.git
+cd vehicle-trajectory-tracking
+```
+
+### 2. 加载 ROS 2 环境
+
+```bash
+export PYTHONNOUSERSITE=1
+source /opt/ros/humble/setup.bash
+```
+
+### 3. 安装公共模块和实车模块依赖
+
+如果新电脑从未初始化 rosdep，先运行一次 `sudo rosdep init`。已初始化的电脑跳过这一步。更新索引后，跳过只用于仿真的 `vehicle_sim_bridge`。
+
+```bash
+rosdep update
+rosdep install --from-paths src/common src/real \
+  --ignore-src --skip-keys vehicle_sim_bridge -y
+rosdep check --from-paths src/common src/real \
+  --ignore-src --skip-keys vehicle_sim_bridge
+```
+
+### 4. 只编译车载机需要的部分
+
+```bash
+colcon build --base-paths src/common src/real --symlink-install
+source install/setup.bash
+ros2 pkg executables tracking_control
+ros2 pkg executables vehicle_real_bridge
+```
+
+当前应构建 7 个包。最后两条命令分别应列出 `control_node` 和 `replay`。新开终端后进入项目根目录，重新执行第 2 步和 `source install/setup.bash`。
+
+### 5. 验证安装和离线回放
+
+```bash
+colcon test --base-paths src/common src/real --return-code-on-test-failure
+colcon test-result --verbose
+```
+
+当前车载机子集有 10 项测试。下面生成三帧合成数据，检查状态输入、控制器与结果写入，无需连接任何硬件。
+
+```bash
+sample=$(mktemp --suffix=.csv)
+printf 't,x,y,yaw,v\n0.00,0,0,0,0\n0.01,0.01,0,0,1\n0.02,0.02,0,0,1\n' > "$sample"
+ros2 launch tracking_bringup real.launch.py csv:="$sample" speed:=2
+```
+
+输出位于 `results/real/offline_*.csv`。示例没有跑完一圈，出现“文件已回放完，控制器尚未判定一圈完成”属于预期。三帧样例只能检查数据通路。
+
+### 6. 后续更新
+
+开发机推送代码后，车载电脑在停止运行相关节点后执行以下命令。若依赖清单有变化，在编译前重新执行第 3 步。
+
+```bash
+cd "$HOME/vehicle-trajectory-tracking"
+export PYTHONNOUSERSITE=1
+source /opt/ros/humble/setup.bash
+git pull --ff-only
+colcon build --base-paths src/common src/real --symlink-install
+source install/setup.bash
+```
+
+### 7. 接入车辆前还需要什么？
+
+车载机应保留已有的 GNSS、组合惯导和底盘 ROS 2 驱动。先核对定位时间戳、天线到后轴的偏移、航向定义、反馈频率、速度和转角单位。随后实现在线适配器，并验证使能、超时停车、急停及遥控接管。当前 `real.launch.py` 固定为离线回放，不发送底盘指令。

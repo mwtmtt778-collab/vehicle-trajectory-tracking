@@ -1,0 +1,6 @@
+# 有界随机通信时延的起始示例，未测定失稳边界。
+/**:
+  ros__parameters:
+    state_delay_steps: 2
+    input_delay_steps: 3
+    seed: 42

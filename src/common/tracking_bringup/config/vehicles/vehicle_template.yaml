@@ -1,0 +1,12 @@
+# 复制后填入实测参数，再把新车型接入启动入口。模板不可直接加载。
+/**:
+  ros__parameters:
+    wheelbase: null          # 轴距，m
+    track_width: null        # 轮距，m
+    wheel_radius: null       # 车轮半径，m
+    mass: null               # 整车质量，kg
+    steering_limit_deg: null # 等效前轮角限值，度
+    cg_from_rear: null       # 后轴至质心，m
+    yaw_inertia: null        # 横摆转动惯量，kg·m²
+    front_stiffness: null    # 前轮侧偏刚度，N/rad，核对模型中的系数 2
+    rear_stiffness: null     # 后轮侧偏刚度，N/rad

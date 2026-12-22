@@ -1,0 +1,4 @@
+/**:
+  ros__parameters:
+    controller: pure_pursuit
+    lookahead: 1.3

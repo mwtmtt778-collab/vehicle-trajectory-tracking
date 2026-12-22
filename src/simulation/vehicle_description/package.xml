@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>vehicle_description</name>
+  <version>0.1.0</version>
+  <description>FR-07 Pro Gazebo model generator.</description>
+  <maintainer email="robot@example.com">robot</maintainer>
+  <license>TODO</license>
+  <export><build_type>ament_python</build_type></export>
+</package>

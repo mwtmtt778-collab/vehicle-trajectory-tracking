@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>vehicle_gazebo</name>
+  <version>0.1.0</version>
+  <description>FR-07 ROS 2 and Gazebo Fortress simulation.</description>
+  <maintainer email="robot@example.com">robot</maintainer>
+  <license>TODO</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <depend>ignition-gazebo6</depend>
+  <depend>ignition-plugin</depend>
+  <depend>qtbase5-dev</depend>
+  <depend>opengl</depend>
+  <exec_depend>vehicle_description</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>ignition-gazebo6-plugins</exec_depend>
+  <exec_depend>ignition-physics5</exec_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

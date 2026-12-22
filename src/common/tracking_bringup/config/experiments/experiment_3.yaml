@@ -1,0 +1,7 @@
+# 设计占位，不在启动入口的可选范围内。等待控制序列生成与补偿算法。
+/**:
+  ros__parameters:
+    controller: compensation
+    state_delay_steps: 2
+    input_delay_steps: 3
+    seed: 42

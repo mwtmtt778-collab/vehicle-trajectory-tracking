@@ -1,0 +1,62 @@
+"""公共启动入口。两个适配器均不接触底盘。"""
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, OpaqueFunction, SetEnvironmentVariable, Shutdown
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+def stop_launch(event, context):
+    # 普通 Shutdown 会吞掉子进程错误，批量实验可能把失败记为成功。
+    if context.is_shutdown:
+        return None
+    if event.returncode != 0:
+        raise RuntimeError(f'{event.process_name} 异常退出，状态码 {event.returncode}')
+    return [Shutdown()]
+
+
+def start(context):
+    def value(name):
+        return LaunchConfiguration(name).perform(context)
+
+    config = Path(get_package_share_directory('tracking_bringup')) / 'config'
+    files = [
+        config / 'vehicles' / (value('vehicle') + '.yaml'),
+        config / 'trajectories' / (value('trajectory') + '.yaml'),
+        config / 'controllers' / (value('controller') + '.yaml'),
+        config / 'experiments' / ('experiment_' + value('experiment') + '.yaml'),
+    ]
+    params = [str(p) for p in files] + [{'target_speed': float(value('speed'))}]
+    if value('mode') == 'simulation':
+        adapter = Node(package='vehicle_sim_bridge', executable='sim_bridge',
+                       parameters=params + [{'live': value('live') == 'true'}],
+                       output='screen', on_exit=stop_launch)
+    else:
+        csv = Path(value('csv')).expanduser()
+        if not csv.is_file():
+            raise ValueError('离线回放需要 csv:=路径，不能连接车辆')
+        adapter = Node(package='vehicle_real_bridge', executable='replay',
+                       parameters=[{'csv': str(csv.resolve())}],
+                       output='screen', on_exit=stop_launch)
+    control = Node(package='tracking_control', executable='control_node',
+                   parameters=params, output='screen', on_exit=stop_launch)
+    domain = '89' if value('mode') == 'simulation' else '90'
+    return [SetEnvironmentVariable('ROS_DOMAIN_ID', domain), control, adapter]
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('mode', choices=['simulation', 'offline']),
+        DeclareLaunchArgument('vehicle', default_value='fr07', choices=['fr07']),
+        DeclareLaunchArgument('trajectory', default_value='figure_eight', choices=['figure_eight']),
+        DeclareLaunchArgument('controller', default_value='pure_pursuit',
+                              choices=['pure_pursuit', 'preview']),
+        DeclareLaunchArgument('experiment', default_value='1', choices=['1', '2']),
+        DeclareLaunchArgument('speed', default_value='2.0', choices=['2', '2.0', '2.2', '4', '4.0', '5', '5.0']),
+        DeclareLaunchArgument('live', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('csv', default_value=''),
+        SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '1'),
+        OpaqueFunction(function=start),
+    ])

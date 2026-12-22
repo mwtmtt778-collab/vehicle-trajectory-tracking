@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>tracking_bringup</name>
+  <version>0.1.0</version>
+  <description>Launch the common controller with a chosen vehicle adapter.</description>
+  <maintainer email="robot@example.com">robot</maintainer>
+  <license>TODO</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>tracking_control</exec_depend>
+  <exec_depend>vehicle_real_bridge</exec_depend>
+  <exec_depend>vehicle_sim_bridge</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>
