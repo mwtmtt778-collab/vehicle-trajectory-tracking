@@ -130,7 +130,7 @@ sudo apt update
 sudo apt install git python3-colcon-common-extensions python3-rosdep
 ```
 
-私有仓库需要有读取权限。使用 GitHub CLI 时，先在新电脑执行 `gh auth login` 和 `gh auth setup-git` 完成 HTTPS 认证。已配置 Git 凭据的电脑可以直接克隆。
+这是公开仓库。车载电脑可以直接通过 HTTPS 克隆和拉取更新，无需登录 GitHub，也无需安装 GitHub CLI。推送修改仍需要有写入权限的账号。
 
 ```bash
 cd "$HOME"
