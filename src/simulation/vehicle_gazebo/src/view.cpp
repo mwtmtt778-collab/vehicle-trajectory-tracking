@@ -4,6 +4,8 @@
 #include <GL/glu.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <cctype>
+#include <cstdio>
 #include <cmath>
 #include <sstream>
 
@@ -40,6 +42,25 @@ class View:public QOpenGLWidget {
     QPoint drag;
     bool ended=false,saved=false;
     QString label;
+    bool manual() const {return label=="Keyboard";}
+    // Only the keyboard simulator connects the viewer's stdout to a key reader.
+    void keyEvent(QKeyEvent* e, bool pressed){
+        if(!manual() || e->isAutoRepeat())return;
+        char key;
+        switch(e->key()){
+            case Qt::Key_Up: case Qt::Key_W: key='w';break;
+            case Qt::Key_Down: case Qt::Key_S: key='s';break;
+            case Qt::Key_Left: case Qt::Key_A: key='a';break;
+            case Qt::Key_Right: case Qt::Key_D: key='d';break;
+            case Qt::Key_Space:
+                if(pressed){putchar(' ');fflush(stdout);}
+                return;
+            case Qt::Key_Q: if(pressed)close();return;
+            default:return;
+        }
+        putchar(pressed ? key : std::toupper(key));
+        fflush(stdout);
+    }
 public:
     View(QString name):label(name){
         setWindowTitle("FR-07 Pro  •  Gazebo Fortress");resize(1160,750);
@@ -58,7 +79,10 @@ public:
             if(kind=='P'){double x,y;in>>x>>y;path.append(V(x,y,0));}
             if(kind=='L')in>>total;
             if(kind=='F' && in>>f.t>>f.x>>f.y>>f.z>>f.h>>f.v>>f.e>>f.phi>>f.cmd>>f.actual>>f.s>>f.left>>f.right){
-                trail.append(V(f.x,f.y,.021));peak=std::max(peak,std::abs(f.e));
+                V pt(f.x,f.y,.021);
+                if(!manual() || trail.empty() || (trail.last()-pt).length()>.01)
+                    trail.append(pt);
+                peak=std::max(peak,std::abs(f.e));
             }
         }
         if(n==0){ended=true;timer.stop();}
@@ -66,7 +90,7 @@ public:
         if(!saved && f.t>=5 && qEnvironmentVariableIsSet("FR07_SCREENSHOT")){
             saved=true; grabFramebuffer().save(qEnvironmentVariable("FR07_SCREENSHOT"));
         }
-        if(ended && qEnvironmentVariableIsSet("FR07_AUTOCLOSE"))close();
+        if(ended && (manual() || qEnvironmentVariableIsSet("FR07_AUTOCLOSE")))close();
     }
     void mousePressEvent(QMouseEvent* e)override {drag=e->pos();}
     void mouseMoveEvent(QMouseEvent* e)override {
@@ -76,7 +100,15 @@ public:
     void wheelEvent(QWheelEvent* e)override {
         zoom=std::clamp(zoom*std::exp(-.001*e->angleDelta().y()),.45,3.5);update();
     }
+    void changeEvent(QEvent* e)override {
+        if(manual() && e->type()==QEvent::ActivationChange && !isActiveWindow()){
+            putchar(' ');fflush(stdout);
+        }
+        QOpenGLWidget::changeEvent(e);
+    }
+    void keyReleaseEvent(QKeyEvent* e)override {keyEvent(e,false);}
     void keyPressEvent(QKeyEvent* e)override {
+        keyEvent(e,true);
         if(e->key()==Qt::Key_Plus || e->key()==Qt::Key_Equal || e->key()==Qt::Key_Minus){
             panelScale=std::clamp(panelScale+(e->key()==Qt::Key_Minus?-.1:.1),.7,1.7);
             update();return;
@@ -173,8 +205,13 @@ public:
             text(22,y,name,22,"#c6d9e1");
             text(213,y,value,26,col);
         };
-        reading(151,"横向误差",num(f.e*100)+" cm","#64e5ce");
-        reading(195,"峰值误差",num(peak*100)+" cm",peak>.2?"#ff796c":"#ffffff");
+        if(manual()){
+            reading(151,"后轴 X",num(f.x)+" m","#64e5ce");
+            reading(195,"后轴 Y",num(f.y)+" m","#ffffff");
+        }else{
+            reading(151,"横向误差",num(f.e*100)+" cm","#64e5ce");
+            reading(195,"峰值误差",num(peak*100)+" cm",peak>.2?"#ff796c":"#ffffff");
+        }
         reading(239,"指令转角",num(f.cmd*deg)+"°","#ffbd62");
         reading(283,"实际转角",num(f.actual*deg)+"°","#ffffff");
         p.restore();
@@ -189,6 +226,10 @@ public:
         p.setBrush(Qt::white);p.setPen(Qt::NoPen);p.drawEllipse(toMap(V(f.x,f.y,0)),4,4);
         p.restore();
         int bottom=height()-78;panel(18,bottom,width()-36,60);
+        if(manual()){
+            text(36,bottom+36,"WASD / 方向键    松开归零    空格停车    1 / 2 / 3 切换视角    Q 退出",16,"#64e5ce");
+            return;
+        }
         text(36,bottom+26,"1 跟车    2 全场    3 侧视    拖动旋转    滚轮缩放    + / − 仪表    Esc 关闭");
         text(width()-195,bottom+26,num(f.s,1)+" / "+num(total,1)+" m",15,"#64e5ce");
         p.setPen(QPen(QColor("#425766"),4));p.drawLine(36,bottom+44,width()-36,bottom+44);

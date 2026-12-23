@@ -16,5 +16,8 @@ setup(
     maintainer_email='robot@example.com',
     description='Gazebo state and command adapter.',
     license='TODO',
-    entry_points={'console_scripts': ['sim_bridge = vehicle_sim_bridge.sim_bridge:main']},
+    entry_points={'console_scripts': [
+        'sim_bridge = vehicle_sim_bridge.sim_bridge:main',
+        'keyboard_sim = vehicle_sim_bridge.keyboard_sim:main',
+    ]},
 )

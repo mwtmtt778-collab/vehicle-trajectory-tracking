@@ -16,5 +16,8 @@ setup(
     maintainer_email='robot@example.com',
     description='Shared Python control node and steering algorithms.',
     license='TODO',
-    entry_points={'console_scripts': ['control_node = tracking_control.control_node:main']},
+    entry_points={'console_scripts': [
+        'control_node = tracking_control.control_node:main',
+        'keyboard_controller = tracking_control.keyboard_controller:main',
+    ]},
 )

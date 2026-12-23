@@ -18,7 +18,7 @@
     ├── common/
     │   ├── tracking_interfaces/     ROS 2 自定义消息
     │   ├── tracking_planning/       八字参考轨迹和局部匹配
-    │   ├── tracking_control/        Python 控制节点、纯追踪和预瞄控制
+    │   ├── tracking_control/        公共键盘节点、纯追踪和预瞄控制
     │   ├── tracking_delay/          状态、指令时延队列
     │   ├── tracking_bringup/        launch 文件和 YAML 配置
     │   └── tracking_tools/          论文数值计算和绘图
@@ -64,7 +64,50 @@ colcon test --return-code-on-test-failure
 colcon test-result --verbose
 ```
 
-本次完整工作空间共 11 项测试。仅看到包完成构建不能说明测试已执行，应核对最终测试项数。当前测试不包含实车控制。
+本次完整工作空间共 15 项测试。仅看到包完成构建不能说明测试已执行，应核对最终测试项数。当前测试不包含实车控制。
+
+<a id="keyboard"></a>
+
+### 键盘控制
+
+[公共键盘节点](src/common/tracking_control/tracking_control/keyboard_controller.py) 处理按键、订阅 `vehicle/state`、显示反馈并发布 `vehicle/command`。[Gazebo 启动入口](src/simulation/vehicle_sim_bridge/vehicle_sim_bridge/keyboard_sim.py) 创建这个节点，接入三维窗口或终端，负责仿真步进。两者共用同一份按键映射和速度、转角设置。
+
+#### Gazebo 键盘联调
+
+完成上面的构建并加载工作空间后，选一个入口运行。建议用三维窗口，点击窗口后按键。
+
+```bash
+# 三维窗口，支持组合键和松键
+ros2 run vehicle_sim_bridge keyboard_sim --ros-args -p live:=true
+
+# 无桌面时，在交互终端运行
+ros2 run vehicle_sim_bridge keyboard_sim
+```
+
+| 按键 | 仿真目标 |
+| --- | --- |
+| W / ↑、S / ↓ | 前进 +0.2 m/s、后退 −0.2 m/s |
+| A / ←、D / → | 左转 +10°、右转 −10° |
+| 空格 | 速度和转角归零 |
+| Q | 停车回正后结束 |
+
+三维窗口中按住 W+A 可以前进左转，松开 A 保持前进，松开 W 停车。窗口失去焦点时目标归零。纯终端只能识别按键字符，各方向在最后一次输入 0.35 秒后归零。系统首次按键重复较慢时可能短暂停顿，持续组合键请用三维窗口。
+
+终端显示 Gazebo 后轴 XYZ、航向、目标/实际速度和目标/实际转角。位置来自仿真真值。键盘模式使用独立的本机 ROS 域 91，每次只运行一组。该模式通过 `/vehicle/state` 和 `/vehicle/command` 同步步进，跳过自动控制器和时延队列。没有连接实车。
+
+#### 独立运行公共键盘节点
+
+只编译 `src/common` 和 `src/real` 也能运行。先加载工作空间，在独立的测试环境中执行以下命令。
+
+```bash
+ros2 run tracking_control keyboard_controller
+```
+
+此入口从当前终端读键，沿用当前 ROS 域，不启动 Gazebo 或 `StepClient`。需要另一个节点持续发布 [VehicleState](src/common/tracking_interfaces/msg/VehicleState.msg)。没有状态时只等待，按 Q 可以退出。不要和自动控制节点、内置键盘的 Gazebo 入口共用同一组话题。
+
+每收到一帧状态便返回一条 [ControlCommand](src/common/tracking_interfaces/msg/ControlCommand.msg)。定位或底盘有效标志为假时请求归零。独立模式连续 0.5 秒未收到新状态时按最后的步号补发一次零值故障指令，清除按键。这个超时仅供联调，无法保证底盘收到或执行停车。厂家接口、命令有效期、独立超时停车和接管机制仍待现场核对。当前没有在线实车适配器。
+
+[现场只读检查清单](tools/实车状态检查.md) · [同步和异步、观察 ROS 话题](tools/同步与异步.md)
 
 ### 仿真
 
@@ -166,7 +209,7 @@ ros2 pkg executables tracking_control
 ros2 pkg executables vehicle_real_bridge
 ```
 
-当前应构建 7 个包。最后两条命令分别应列出 `control_node` 和 `replay`。新开终端后进入项目根目录，重新执行第 2 步和 `source install/setup.bash`。
+当前应构建 7 个包。控制包应列出 `control_node`、`keyboard_controller`，实车包应列出 `replay`。新开终端后进入项目根目录，重新执行第 2 步和 `source install/setup.bash`。
 
 ### 5. 验证安装和离线回放
 
@@ -175,7 +218,7 @@ colcon test --base-paths src/common src/real --return-code-on-test-failure
 colcon test-result --verbose
 ```
 
-当前车载机子集有 10 项测试。下面生成三帧合成数据，检查状态输入、控制器与结果写入，无需连接任何硬件。
+当前车载机子集有 14 项测试。下面生成三帧合成数据，检查状态输入、控制器与结果写入，无需连接任何硬件。
 
 ```bash
 sample=$(mktemp --suffix=.csv)

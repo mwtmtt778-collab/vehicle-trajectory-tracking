@@ -11,7 +11,8 @@ INTERNAL = Path(get_package_prefix("vehicle_gazebo")) / "lib/vehicle_gazebo/inte
 class Live:
     def __init__(self,tracker,mode):
         self.proc = subprocess.Popen([str(INTERNAL / "view"),mode],
-                                     stdin=subprocess.PIPE,text=True)
+                                     stdin=subprocess.PIPE,text=True,
+                                     stdout=subprocess.PIPE if mode == 'Keyboard' else None)
         self.proc.stdin.write(''.join(f'P {x} {y}\n' for x,y in tracker.xy[::10]))
         print('L',tracker.s[-1],file=self.proc.stdin,flush=True)
         self.start = time.monotonic()

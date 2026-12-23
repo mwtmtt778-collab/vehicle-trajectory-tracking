@@ -6,5 +6,6 @@ int main(){
   Server server(config);
   server.SetUpdatePeriod(std::chrono::nanoseconds(0));
 
-  return server.Run(true,70000,false) ? 0 : 1;
+  // The step driver exits on stdin EOF. Manual sessions have no lap time limit.
+  return server.Run(true,0,false) ? 0 : 1;
 }
