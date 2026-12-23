@@ -5,6 +5,8 @@ import math
 import numpy as np
 from scipy.linalg import expm, solve_discrete_are
 
+from .controller_base import ControllerResult, State
+
 
 @dataclass(frozen=True)
 class Vehicle:
@@ -55,16 +57,23 @@ class Preview:
 class PreviewTracker:
     """质心用于四维反馈，后轴中心用于整圈误差统计。"""
 
-    def __init__(self, path, vd, vehicle, weights):
+    DEFAULT_SPEED = 2.0  # m/s，同一速度用于增益设计、预瞄距离和纵向指令
+
+    def __init__(self, path, vehicle, weights, experiment_speed=None):
+        self.speed = self.DEFAULT_SPEED if experiment_speed is None else experiment_speed
+        if not math.isfinite(self.speed) or self.speed <= 0:
+            raise ValueError('预瞄速度必须为有限正数')
         self.path = path
         self.vehicle = vehicle
-        self.controller = Preview(vehicle, vd, weights)
+        self.controller = Preview(vehicle, self.speed, weights)
         self.previous = None
-        self.ds = np.arange(len(self.controller.kd)) * vehicle.dt * vd
+        self.ds = np.arange(len(self.controller.kd)) * vehicle.dt * self.speed
         self.mid = 0.5 * (path.s[1:] + path.s[:-1])
         self.curvature = np.gradient(path.heading, self.mid)
 
-    def command(self, x, y, yaw, speed, sample_step):
+    def command(self, state: State) -> ControllerResult:
+        x, y, yaw = state.x, state.y, state.yaw
+        speed, sample_step = state.longitudinal_velocity, state.step
         lateral, heading, done = self.path.match(x, y, yaw)
         cg = np.array([x, y]) + self.vehicle.lr * np.array([math.cos(yaw), math.sin(yaw)])
         # 在后轴匹配点附近投影质心，处理闭合路径首尾相连的情况。
@@ -96,4 +105,4 @@ class PreviewTracker:
         self.previous = sample_step, cg, yaw
         self.state = np.array([ey, edot, phi, phidot])
         feedback, feedforward = self.controller.parts(self.state, curvature)
-        return float(feedback + feedforward), lateral, heading, done
+        return ControllerResult(self.speed, float(feedback + feedforward), lateral, heading, done)

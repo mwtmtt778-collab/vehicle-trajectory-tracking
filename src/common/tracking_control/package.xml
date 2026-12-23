@@ -9,6 +9,7 @@
   <exec_depend>tracking_delay</exec_depend>
   <exec_depend>tracking_interfaces</exec_depend>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
   <test_depend>python3-pytest</test_depend>

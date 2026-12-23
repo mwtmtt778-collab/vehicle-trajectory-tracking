@@ -19,16 +19,14 @@ def simulate(node):
 
     path = ReferencePath(figure_eight(param('path_scale', 18.0)))
     controller = param('controller', 'pure_pursuit')
-    speed = param('target_speed', 2.0)
     folder = Path.cwd() / 'results' / 'simulation'
     folder.mkdir(parents=True, exist_ok=True)
     state_delay = param('state_delay_steps', 0)
     input_delay = param('input_delay_steps', 0)
     seed = param('seed', 42)
-    name = (f'{controller}_{speed:g}_delay{state_delay}-{input_delay}_seed{seed}_'
+    name = (f'delay{state_delay}-{input_delay}_seed{seed}_'
             + datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
-    output = folder / (name + '.csv')
-    partial = output.with_suffix('.csv.partial')
+    partial = folder / f'{controller}_{name}.csv.partial'
     sim = Gazebo(path, param('wheelbase', 0.66), param('track_width', 0.645),
                  param('wheel_radius', 0.21), param('mass', 125.0))
     view = None
@@ -77,6 +75,9 @@ def simulate(node):
         sim.close()
         if view:
             view.close()
+    # 从实际收到的命令命名，不在仿真端另设目标速度。
+    peak = max(abs(row[11]) for row in rows)
+    output = folder / f'{controller}_{peak:g}_{name}.csv'
     partial.replace(output)
     save_replay(output.with_suffix('.html'), rows, path.xy)
     node.get_logger().info(f'后轴横向误差峰值 {max(abs(r[6]) for r in rows):.4f} m，输出 {output}')

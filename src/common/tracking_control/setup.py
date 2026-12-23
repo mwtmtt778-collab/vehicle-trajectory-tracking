@@ -18,6 +18,6 @@ setup(
     license='TODO',
     entry_points={'console_scripts': [
         'control_node = tracking_control.control_node:main',
-        'keyboard_controller = tracking_control.keyboard_controller:main',
+        'keyboard_controller = tracking_control.control_node:keyboard_main',
     ]},
 )

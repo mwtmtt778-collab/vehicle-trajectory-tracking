@@ -1,4 +1,4 @@
-"""键盘控制公共节点。只读写项目内部的 VehicleState 和 ControlCommand。"""
+"""键盘控制算法。按键决定目标速度和前轮转角，ROS 收发由 ControlNode 负责。"""
 from contextlib import contextmanager
 import math
 import os
@@ -8,16 +8,12 @@ import termios
 import time
 import tty
 
-import rclpy
-from rclpy.node import Node
-
-from tracking_interfaces.msg import ControlCommand, VehicleState
+from .controller_base import ControllerResult, State
 
 
 SPEED = 0.2
 ANGLE = math.radians(10)
 KEY_TIMEOUT = 0.35  # 仅终端。普通 TTY 没有松键事件。
-STATE_TIMEOUT = 0.5  # 独立联调时的本机接收超时，非厂家协议参数。
 
 
 class Keys:
@@ -77,86 +73,39 @@ def terminal_input():
         termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
 
 
-class KeyboardController(Node):
+class KeyboardController:
     def __init__(self, fd, window=False):
-        super().__init__('keyboard_controller')
         self.fd = fd
         self.keys = Keys(window)
-        self.publisher = self.create_publisher(ControlCommand, 'vehicle/command', 1)
-        self.create_subscription(VehicleState, 'vehicle/state', self.receive, 1)
         self.last_display = -math.inf
         self.last_target = None
-        self.last_state = None
-        self.last_received = -math.inf
 
-    def read_keys(self, now):
+    @property
+    def quit(self):
+        return self.keys.quit
+
+    def poll(self):
         data = b''
         if select([self.fd], [], [], 0)[0]:
             data = os.read(self.fd, 1024) or b'q'
-        return self.keys.update(data, now)
+        return self.keys.update(data, time.monotonic())
 
-    def publish(self, state, v, angle, status):
-        cmd = ControlCommand(header=state.header, step=state.step, state_step=state.step,
-                             status=status, target_velocity=v, target_steering_angle=angle,
-                             command_step=state.step if status == ControlCommand.TRACKING else -1)
-        self.publisher.publish(cmd)
+    def clear(self):
+        self.keys.held.clear()
+        self.keys.escape = b''
 
-    def receive(self, state):
+    def command(self, state: State) -> ControllerResult:
+        velocity, angle = self.poll()
+        return ControllerResult(velocity, angle, done=self.quit)
+
+    def display(self, state, v, angle, fault):
         now = time.monotonic()
-        self.last_received = now
-        self.last_state = state
-        v, angle = self.read_keys(now)
-        status = ControlCommand.TRACKING
-        if self.keys.quit:
-            status = ControlCommand.FINISHED
-        elif not (state.localization_valid and state.chassis_valid
-                  and all(map(math.isfinite, (state.x, state.y, state.yaw,
-                                              state.longitudinal_velocity)))):
-            self.keys.held.clear()
-            v = angle = 0.0
-            status = ControlCommand.FAULT
-        self.publish(state, v, angle, status)
-
-        if now - self.last_display >= 0.2 or (v, angle, status) != self.last_target:
-            label = '状态无效，指令归零  ' if status == ControlCommand.FAULT else ''
+        if now - self.last_display >= 0.2 or (v, angle, fault) != self.last_target:
+            label = '状态无效，指令归零  ' if fault else ''
             print(f'{label}步 {state.step:5d}  XYZ(m) {state.x:+.3f} {state.y:+.3f} {state.z:+.3f}  '
                   f'航向 {math.degrees(state.yaw):+.2f}°  '
                   f'速度 {v:+.2f}/{state.longitudinal_velocity:+.3f} m/s  '
                   f'转角 {math.degrees(angle):+.0f}/{math.degrees(state.steering_angle):+.2f}°',
                   flush=True)
             self.last_display = now
-            self.last_target = v, angle, status
-
-    def poll_terminal(self):
-        """独立运行时，断流或还没收到第一帧也能响应 Q，丢弃离线输入。"""
-        now = time.monotonic()
-        self.read_keys(now)
-        if self.keys.quit or now - self.last_received > STATE_TIMEOUT:
-            self.keys.held.clear()
-            if self.last_state is not None:
-                status = ControlCommand.FINISHED if self.keys.quit else ControlCommand.FAULT
-                self.publish(self.last_state, 0.0, 0.0, status)
-                self.last_state = None
-                if not self.keys.quit:
-                    print('状态接收超时，已请求归零，等待新状态', flush=True)
-
-
-def main():
-    rclpy.init()
-    node = None
-    try:
-        with terminal_input() as fd:
-            node = KeyboardController(fd)
-            print('等待 vehicle/state，速度和转角按目标/反馈显示。'
-                  'W/S 前后  A/D 左右  空格归零  Q 退出', flush=True)
-            while rclpy.ok() and not node.keys.quit:
-                rclpy.spin_once(node, timeout_sec=0.02)
-                if not node.keys.quit:
-                    node.poll_terminal()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        if node is not None:
-            node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+            self.last_target = v, angle, fault

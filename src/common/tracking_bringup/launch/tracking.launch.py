@@ -22,13 +22,31 @@ def start(context):
         return LaunchConfiguration(name).perform(context)
 
     config = Path(get_package_share_directory('tracking_bringup')) / 'config'
-    files = [
-        config / 'vehicles' / (value('vehicle') + '.yaml'),
-        config / 'trajectories' / (value('trajectory') + '.yaml'),
-        config / 'controllers' / (value('controller') + '.yaml'),
-        config / 'experiments' / ('experiment_' + value('experiment') + '.yaml'),
+    # controller:=... 直接选择控制器，YAML 只提供算法参数。
+    mode = value('controller')
+    vehicle = str(config / 'vehicles' / (value('vehicle') + '.yaml'))
+    if mode == 'keyboard':
+        if value('mode') != 'simulation':
+            raise ValueError('CSV 回放没有执行机构，键盘联调请使用 simulation.launch.py')
+        if value('experiment') != '1' or value('speed'):
+            raise ValueError('键盘直接控制速度和转角，不使用 speed 或时延实验')
+        if value('live') == 'false':
+            raise ValueError('纯终端请使用 ros2 run vehicle_sim_bridge keyboard_sim')
+        # launch 不转发交互终端按键。窗口入口在进程内创建唯一的 ControlNode。
+        return [SetEnvironmentVariable('ROS_DOMAIN_ID', '91'),
+                Node(package='vehicle_sim_bridge', executable='keyboard_sim',
+                     parameters=[vehicle, {'controller': mode, 'live': True}],
+                     output='screen', on_exit=stop_launch)]
+
+    params = [
+        vehicle,
+        str(config / 'trajectories' / (value('trajectory') + '.yaml')),
+        str(config / 'controllers' / (mode + '.yaml')),
+        str(config / 'experiments' / ('experiment_' + value('experiment') + '.yaml')),
+        {'controller': mode},
     ]
-    params = [str(p) for p in files] + [{'target_speed': float(value('speed'))}]
+    if value('speed'):
+        params.append({'experiment_speed': float(value('speed'))})
     if value('mode') == 'simulation':
         adapter = Node(package='vehicle_sim_bridge', executable='sim_bridge',
                        parameters=params + [{'live': value('live') == 'true'}],
@@ -52,10 +70,10 @@ def generate_launch_description():
         DeclareLaunchArgument('vehicle', default_value='fr07', choices=['fr07']),
         DeclareLaunchArgument('trajectory', default_value='figure_eight', choices=['figure_eight']),
         DeclareLaunchArgument('controller', default_value='pure_pursuit',
-                              choices=['pure_pursuit', 'preview']),
+                              choices=['pure_pursuit', 'preview', 'keyboard']),
         DeclareLaunchArgument('experiment', default_value='1', choices=['1', '2']),
-        DeclareLaunchArgument('speed', default_value='2.0', choices=['2', '2.0', '2.2', '4', '4.0', '5', '5.0']),
-        DeclareLaunchArgument('live', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('speed', default_value='', choices=['', '2', '2.0', '2.2', '4', '4.0', '5', '5.0']),
+        DeclareLaunchArgument('live', default_value='auto', choices=['auto', 'true', 'false']),
         DeclareLaunchArgument('csv', default_value=''),
         SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '1'),
         OpaqueFunction(function=start),
