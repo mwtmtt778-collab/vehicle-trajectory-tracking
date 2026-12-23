@@ -1,0 +1,7 @@
+/**:
+  ros__parameters:
+    # 横向误差单位 m，航向误差和等效前轮转角单位 rad。
+    kp: 0.95
+    ki: 0.06
+    kd: 0.28
+    heading_gain: 0.95

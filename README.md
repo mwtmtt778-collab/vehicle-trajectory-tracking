@@ -18,7 +18,7 @@
     ├── common/
     │   ├── tracking_interfaces/     ROS 2 自定义消息
     │   ├── tracking_planning/       场地几何、轨迹采样和局部匹配
-    │   ├── tracking_control/        统一控制节点、键盘、纯追踪和预瞄算法
+    │   ├── tracking_control/        统一控制节点、键盘、PID、纯追踪和预瞄算法
     │   ├── tracking_delay/          状态、指令时延队列
     │   ├── tracking_bringup/        launch 文件和 YAML 配置
     │   └── tracking_tools/          定位采集、起点对准、轨迹编辑和论文绘图
@@ -37,7 +37,7 @@
 
 1. [控制节点](src/common/tracking_control/tracking_control/control_node.py) 的 `create_controller()` 在启动时选择控制器。`receive()` 订阅回调检查 `/vehicle/state`，调用所选算法，`publish_command()` 统一限幅后发布 `/vehicle/command`。
 2. [路径模块](src/common/tracking_planning/tracking_planning/path.py) 按上次匹配位置在局部找点，避免八字交叉处跳段。
-3. [键盘](src/common/tracking_control/tracking_control/keyboard_controller.py)、[纯追踪](src/common/tracking_control/tracking_control/pure_pursuit.py) 和 [预瞄控制](src/common/tracking_control/tracking_control/preview_controller.py) 共用 [Python 调用接口](src/common/tracking_control/tracking_control/controller_base.py)。控制量为目标纵向速度和等效前轮转角，单位分别为 m/s 和 rad。
+3. [键盘](src/common/tracking_control/tracking_control/keyboard_controller.py)、[PID](src/common/tracking_control/tracking_control/pid_controller.py)、[纯追踪](src/common/tracking_control/tracking_control/pure_pursuit.py) 和 [预瞄控制](src/common/tracking_control/tracking_control/preview_controller.py) 共用 [Python 调用接口](src/common/tracking_control/tracking_control/controller_base.py)。控制量为目标纵向速度和等效前轮转角，单位分别为 m/s 和 rad。
 4. [时延队列](src/common/tracking_delay/tracking_delay/channel.py) 以采样步号处理乱序和无新包情况。控制器与队列在同一进程运行。
 5. [仿真适配器](src/simulation/vehicle_sim_bridge/vehicle_sim_bridge/sim_bridge.py) 将命令送入 Gazebo。[离线适配器](src/real/vehicle_real_bridge/vehicle_real_bridge/replay.py) 只记录算出的命令，下一帧仍取自原文件。
 
@@ -64,28 +64,45 @@ colcon test --return-code-on-test-failure
 colcon test-result --verbose
 ```
 
-本次完整工作空间共 33 项测试。仅看到包完成构建不能说明测试已执行，应核对最终测试项数。当前测试不包含实车控制。
+本次完整工作空间共 43 项测试。仅看到包完成构建不能说明测试已执行，应核对最终测试项数。当前测试不包含实车控制。
 
 <a id="keyboard"></a>
 
 ### 在哪里选择控制器
 
-启动时指定 `controller:=keyboard`、`controller:=pure_pursuit` 或 `controller:=preview`。默认是纯追踪。切换前先退出上一组程序。
+启动时指定 `controller:=keyboard`、`controller:=pid`、`controller:=pure_pursuit` 或 `controller:=preview`。默认是纯追踪。切换前先退出上一组程序。
 
 ```bash
 # 键盘联调，自动打开三维窗口
 ros2 launch tracking_bringup simulation.launch.py controller:=keyboard
 
 # 自动跟踪，任选一个
+ros2 launch tracking_bringup simulation.launch.py controller:=pid
 ros2 launch tracking_bringup simulation.launch.py controller:=pure_pursuit
 ros2 launch tracking_bringup simulation.launch.py controller:=preview
 ```
 
-1. [tracking.launch.py](src/common/tracking_bringup/launch/tracking.launch.py) 读取启动参数，直接传给控制节点。控制器目录的 YAML 只保留前视距离或权重。直接传 `--params-file` 时也要明确选择算法。
+1. [tracking.launch.py](src/common/tracking_bringup/launch/tracking.launch.py) 读取启动参数，直接传给控制节点。控制器目录的 YAML 保存 PID 增益、前视距离或预瞄权重。直接传 `--params-file` 时也要明确选择算法。
 2. [control_node.py](src/common/tracking_control/tracking_control/control_node.py) 的 `create_controller()` 创建相应的算法对象。终端打印 `当前控制器 controller=...`，可以在相同 ROS 域执行 `ros2 param get /control_node controller` 核对。此参数启动后只读。
-3. 三个算法都实现 `command(state)`，返回 [ControllerResult](src/common/tracking_control/tracking_control/controller_base.py)，包含本次目标速度、前轮转角、可选轨迹误差和完成标志。控制节点只做有效性检查、实验时延、限幅和停止处理。无时延时直接发布本步结果。时延实验将同一步的速度和转角作为一对传递。
+3. 四种控制器都实现 `command(state)`，返回 [ControllerResult](src/common/tracking_control/tracking_control/controller_base.py)，包含本次目标速度、前轮转角、可选轨迹误差和完成标志。控制节点只做有效性检查、实验时延、限幅和停止处理。无时延时直接发布本步结果。时延实验将同一步的速度和转角作为一对传递。
 
-**在哪里改速度**　键盘看 [keyboard_controller.py](src/common/tracking_control/tracking_control/keyboard_controller.py) 中的 `SPEED`。自动跟踪分别看 [PurePursuit](src/common/tracking_control/tracking_control/pure_pursuit.py) 和 [PreviewTracker](src/common/tracking_control/tracking_control/preview_controller.py) 的 `DEFAULT_SPEED`，默认均为 2 m/s。预瞄用同一速度计算增益和预瞄距离。正常运行无需传速度。复现实验仍可显式传 `speed:=4` 等作为算法输入，键盘模式不接受该参数。节点的 `velocity_limit` 是仿真限幅，默认 5 m/s，不是实车许可速度。
+**在哪里改速度**　键盘看 [keyboard_controller.py](src/common/tracking_control/tracking_control/keyboard_controller.py) 中的 `SPEED`。自动跟踪分别看 [PIDTracker](src/common/tracking_control/tracking_control/pid_controller.py)、[PurePursuit](src/common/tracking_control/tracking_control/pure_pursuit.py) 和 [PreviewTracker](src/common/tracking_control/tracking_control/preview_controller.py) 的 `DEFAULT_SPEED`，默认均为 2 m/s。预瞄用同一速度计算增益和预瞄距离。正常运行无需传速度。复现实验仍可显式传 `speed:=4` 等作为算法输入，键盘模式不接受该参数。节点的 `velocity_limit` 是仿真限幅，默认 5 m/s，不是实车许可速度。
+
+#### PID 轨迹跟踪
+
+```bash
+# 不使用场地文件时走内置八字
+ros2 launch tracking_bringup simulation.launch.py controller:=pid live:=true
+
+# 已在编辑器导出 maps/demo 后，跟踪该场地的圆角矩形
+ros2 launch tracking_bringup simulation.launch.py controller:=pid site:=demo trajectory:=rounded_rectangle live:=true
+```
+
+[PIDTracker](src/common/tracking_control/tracking_control/pid_controller.py) 使用公共路径匹配器在上次匹配点附近寻找有序参考点。场地模式按轨迹 YAML 与点表共用的采样规则生成参考点。每次收到新状态，算法用后轴位置和航向计算误差。车辆在路径左侧时横向误差为正，车头相对切线逆时针偏转时航向误差为正。输出转角左正右负，单位 rad。
+
+- **转向控制**将横向 PID 的输入设为横向误差的负值。将 PID 输出与航向纠偏、曲率前馈 `atan(轴距 × 曲率)` 相加。微分采用一阶滤波，转角饱和时停止同方向积分。增益位于 [pid.yaml](src/common/tracking_bringup/config/controllers/pid.yaml)。
+- **速度指令**由算法直接生成。首帧为 0，按采样步号差计算时间，默认以 1 m/s² 升至 2 m/s。临近终点按剩余弧长和 1.5 m/s² 规划减速，正常跟踪时降速限制为 2 m/s²。终点或故障时控制节点直接归零。内置八字与场地轨迹都使用这套 PID 速度策略。
+- **验证时**，仿真 CSV 的 `v_ref`、`v` 分别是目标和实际速度，`delta_ref`、`delta_actual` 分别是目标和实际转角，`e_y`、`e_yaw` 为真值后轴横向误差和航向误差。当前参数用于 10 ms 同步仿真和等间隔回放，尚未经过实车验证。
 
 #### Gazebo 键盘联调
 
@@ -170,7 +187,7 @@ CSV 需包含 `t,x,y,yaw,v`，可附带 `z,delta_actual,yaw_rate`。时间单位
 | 启动参数 | 当前选择 | 对应内容 |
 | --- | --- | --- |
 | `vehicle` | `fr07` | [车体参数](src/common/tracking_bringup/config/vehicles/fr07.yaml)，质心和侧偏刚度等仍为估计值 |
-| `controller` | `keyboard`（仅仿真）、`pure_pursuit`、`preview` | [前视距离或预瞄权重](src/common/tracking_bringup/config/controllers/) |
+| `controller` | `keyboard`（仅仿真）、`pid`、`pure_pursuit`、`preview` | [PID 增益、前视距离或预瞄权重](src/common/tracking_bringup/config/controllers/) |
 | `site` | 省略或场地名 | 例如 `site:=demo` 读取 `maps/demo`，也可传绝对路径 |
 | `trajectory` | `circle`、`rounded_rectangle`、`figure_eight` | 无场地时只支持[原始八字](src/common/tracking_bringup/config/trajectories/figure_eight.yaml) |
 | `speed` | 可省略，或 2、2.2、4、5 | 自动跟踪的可选实验速度，单位 m/s |
@@ -178,7 +195,7 @@ CSV 需包含 `t,x,y,yaw,v`，可附带 `z,delta_actual,yaw_rate`。时间单位
 
 实验 1 和 2 代表通信时延设置。做论文对照时，两次均需显式选择 `controller:=preview`，并保持速度、轨迹、模型和增益一致。实验 2 的默认上限是状态 2 步、指令 3 步，属于示例参数。实验 3 只是配置占位，启动入口未开放。
 
-PID、预测转角序列补偿、事件触发、厂家驱动接入和实车安全联锁尚未实现。待车载机核实数据后再加入在线适配器。
+预测转角序列补偿、事件触发、厂家驱动接入和实车安全联锁尚未实现。待车载机核实数据后再加入在线适配器。
 
 [论文复现脚本](src/common/tracking_tools/tracking_tools/paper2020.py) 可在加载工作空间后用 `python3 -m tracking_tools.paper2020` 运行。
 
@@ -244,7 +261,7 @@ colcon test --base-paths src/common src/real --return-code-on-test-failure
 colcon test-result --verbose
 ```
 
-当前车载机子集有 32 项测试。下面生成三帧合成数据，检查状态输入、控制器与结果写入，无需连接任何硬件。
+当前车载机子集有 42 项测试。下面生成三帧合成数据，检查状态输入、控制器与结果写入，无需连接任何硬件。
 
 ```bash
 sample=$(mktemp --suffix=.csv)

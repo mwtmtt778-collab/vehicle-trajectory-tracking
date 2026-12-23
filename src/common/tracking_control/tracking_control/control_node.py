@@ -13,6 +13,7 @@ from tracking_interfaces.msg import ControlCommand, VehicleState
 from tracking_planning.path import ReferencePath, figure_eight
 from .controller_base import Controller
 from .keyboard_controller import KeyboardController, terminal_input
+from .pid_controller import PIDTracker
 from .preview_controller import PreviewTracker, Vehicle
 from .pure_pursuit import PurePursuit
 
@@ -24,13 +25,13 @@ class ControlNode(Node):
         super().__init__('control_node', parameter_overrides=overrides)
         self.mode = self.declare_parameter(
             'controller', 'pure_pursuit', ParameterDescriptor(read_only=True)).value
-        self.controller: Controller = self.create_controller(keyboard_fd, window)
-        self.get_logger().info(f'当前控制器 controller={self.mode}')
-
         self.limit = math.radians(self.param('steering_limit_deg', 25.0))
         self.velocity_limit = self.param('velocity_limit', 5.0)
         if not all(math.isfinite(v) and v > 0 for v in (self.limit, self.velocity_limit)):
             raise ValueError('速度和转角限值必须是有限正数')
+
+        self.controller: Controller = self.create_controller(keyboard_fd, window)
+        self.get_logger().info(f'当前控制器 controller={self.mode}')
 
         # 只有轨迹跟踪实验可以注入时延。零时延和键盘模式共用直通路径。
         self.states = self.commands = None
@@ -73,6 +74,11 @@ class ControlNode(Node):
         experiment_speed = self.param('experiment_speed', Parameter.Type.DOUBLE)
         if self.mode == 'pure_pursuit':
             return PurePursuit(path, base, self.param('lookahead', 1.3), experiment_speed)
+        if self.mode == 'pid':
+            return PIDTracker(path, base, self.limit, kp=self.param('kp', 0.95),
+                              ki=self.param('ki', 0.06), kd=self.param('kd', 0.28),
+                              heading_gain=self.param('heading_gain', 0.95),
+                              experiment_speed=experiment_speed)
         if self.mode == 'preview':
             lr = self.param('cg_from_rear', 0.33)
             car = Vehicle(self.param('mass', 125.0), self.param('yaw_inertia', 23.0),

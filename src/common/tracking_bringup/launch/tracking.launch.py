@@ -88,7 +88,7 @@ def generate_launch_description():
         DeclareLaunchArgument('trajectory', default_value='figure_eight',
                               choices=['circle', 'rounded_rectangle', 'figure_eight']),
         DeclareLaunchArgument('controller', default_value='pure_pursuit',
-                              choices=['pure_pursuit', 'preview', 'keyboard']),
+                              choices=['pure_pursuit', 'preview', 'pid', 'keyboard']),
         DeclareLaunchArgument('experiment', default_value='1', choices=['1', '2']),
         DeclareLaunchArgument('speed', default_value='', choices=['', '2', '2.0', '2.2', '4', '4.0', '5', '5.0']),
         DeclareLaunchArgument('live', default_value='auto', choices=['auto', 'true', 'false']),
