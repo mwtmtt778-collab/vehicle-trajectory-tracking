@@ -16,7 +16,8 @@ class Gazebo:
         self.radius = wheel_radius
         self.work = TemporaryDirectory(prefix="tracking-")
         folder = Path(self.work.name)
-        write_world(folder / "eight.sdf", path.xy, wheelbase, track_width, wheel_radius, mass)
+        write_world(folder / "eight.sdf", path.xy, wheelbase, track_width, wheel_radius, mass,
+                    start_yaw=getattr(path, 'start_yaw', None))
         root = Path(get_package_prefix("vehicle_gazebo")) / "lib/vehicle_gazebo/internal"
         plugins = os.environ.get("IGN_GAZEBO_SYSTEM_PLUGIN_PATH")
         env = dict(os.environ, IGN_IP="127.0.0.1", IGN_PARTITION=f"tracking_{os.getpid()}",

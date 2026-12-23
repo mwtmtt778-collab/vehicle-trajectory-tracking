@@ -1,4 +1,4 @@
-"""米制闭合轨迹。起点为原点，起始切线指向 +X。"""
+"""米制闭合轨迹。默认八字起点为原点，起始切线指向 +X。"""
 import math
 
 import numpy as np
@@ -12,7 +12,11 @@ def figure_eight(scale=18.0):
 
 
 class ReferencePath:
-    def __init__(self, xy):
+    def __init__(self, xy, *, stop_at_end=False, origin=None):
+        self.stop_at_end = stop_at_end
+        self.origin = origin
+        self.frame_id = origin['frame_id'] if origin else None
+        self.start_yaw = None
         self.xy = xy
         d = np.diff(xy, axis=0)
         lengths = np.linalg.norm(d, axis=1)

@@ -5,7 +5,7 @@ import math
 import numpy as np
 from scipy.linalg import expm, solve_discrete_are
 
-from .controller_base import ControllerResult, State
+from .controller_base import ControllerResult, State, approach_speed
 
 
 @dataclass(frozen=True)
@@ -88,7 +88,8 @@ class PreviewTracker:
         arc = self.path.s
         idx = ids[j]
         s = arc[idx] + u[j] * (arc[idx + 1] - arc[idx])
-        h = np.interp(s, self.mid, self.path.heading, period=arc[-1])
+        # 闭合圆的航向首尾相差 2π，直接周期插值会在接缝处反向。
+        h = np.interp(s, self.mid, self.path.heading)
         normal = np.array([-math.sin(h), math.cos(h)])
         ey = normal @ offsets[j]
         phi = math.remainder(yaw - h, 2 * math.pi)
@@ -105,4 +106,5 @@ class PreviewTracker:
         self.previous = sample_step, cg, yaw
         self.state = np.array([ey, edot, phi, phidot])
         feedback, feedforward = self.controller.parts(self.state, curvature)
-        return ControllerResult(self.speed, float(feedback + feedforward), lateral, heading, done)
+        return ControllerResult(approach_speed(self.path, self.speed),
+                                float(feedback + feedforward), lateral, heading, done)

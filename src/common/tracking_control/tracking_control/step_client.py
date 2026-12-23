@@ -9,6 +9,7 @@ from tracking_interfaces.msg import VehicleState, ControlCommand
 class StepClient(Node):
     def __init__(self):
         super().__init__('vehicle_bridge_node')
+        self.frame_id = 'odom'
         self.states = self.create_publisher(VehicleState, 'vehicle/state', 1)
         self.commands = self.create_subscription(ControlCommand, 'vehicle/command', self.receive, 1)
         self.reply = None
@@ -29,7 +30,7 @@ class StepClient(Node):
                           and self.count_publishers('vehicle/command'))
         state = VehicleState()
         state.step = step
-        state.header.frame_id = 'odom'
+        state.header.frame_id = self.frame_id
         state.header.stamp.sec, state.header.stamp.nanosec = divmod(step * 10_000_000, 10**9)
         state.x, state.y, state.z = float(x), float(y), float(z)
         state.yaw = float(yaw)

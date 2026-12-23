@@ -7,7 +7,7 @@ def add(parent, tag, value=None, **attrs):
         node.text = str(value)
     return node
 
-def write_world(filename, xy, wheelbase, track_width, wheel_radius, mass):
+def write_world(filename, xy, wheelbase, track_width, wheel_radius, mass, start_yaw=None):
     """写入一次仿真专用的 SDF，不改动源码和安装目录。"""
     L, TRACK, R, MASS = wheelbase, track_width, wheel_radius, mass
 
@@ -58,13 +58,15 @@ def write_world(filename, xy, wheelbase, track_width, wheel_radius, mass):
     floor = add(world,'model',name='track')
     add(floor,'static','true')
     ground = add(floor,'link',name='ground')
-    shape(ground,'box','60 60 0.1','0.25 0.29 0.33 1','0 0 -0.05 0 0 0')
-    path = xy[::40]
+    size = max(60, 2*abs(xy).max()+10)
+    shape(ground,'box',f'{size} {size} 0.1','0.25 0.29 0.33 1','0 0 -0.05 0 0 0')
+    path = [*xy[:-1:40], xy[-1]]
     for i,((x,y),(a,b)) in enumerate(zip(path,path[1:])):
         shape(ground,'box',f'{hypot(b-y,a-x)} .07 .002','1 .78 .2 1',
               f'{(x+a)/2} {(y+b)/2} .001 0 0 {atan2(b-y,a-x)}',f'mark{i}',False)
     car = add(world,'model',name='fr07')
-    add(car,'pose','0 0 .002 0 0 0')
+    pose = '0 0 .002 0 0 0' if start_yaw is None else f'{xy[0,0]} {xy[0,1]} .002 0 0 {start_yaw}'
+    add(car,'pose',pose)
     m = MASS-24.2
     body = link('body',L/2,0,.38,m,[m*t/12 for t in (.525**2+.22**2,1.32**2+.22**2,1.32**2+.525**2)])
     shape(body,'box','1.32 .525 .22','0 .55 .72 1')

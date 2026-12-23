@@ -1,4 +1,5 @@
-# Rear axle pose in a local metric frame. +x forward at start, +y left, +z up.
+# Rear axle pose in header.frame_id (m). +z up, yaw positive CCW from frame +x.
+# Site trajectories can start at any position and heading in experiment_map.
 # stamp is the sample time, not the callback arrival time.
 std_msgs/Header header
 uint64 step

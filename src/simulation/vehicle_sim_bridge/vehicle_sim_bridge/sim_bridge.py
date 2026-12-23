@@ -17,7 +17,15 @@ def simulate(node):
     def param(name, default):
         return node.declare_parameter(name, default).value
 
-    path = ReferencePath(figure_eight(param('path_scale', 18.0)))
+    filename = param('trajectory_file', '')
+    steps = 6600
+    if filename:
+        from tracking_planning.site import load_site_path
+        path = load_site_path(filename)
+        node.frame_id = path.frame_id
+        steps = max(steps, math.ceil(path.s[-1]*100) + 1000)
+    else:
+        path = ReferencePath(figure_eight(param('path_scale', 18.0)))
     controller = param('controller', 'pure_pursuit')
     folder = Path.cwd() / 'results' / 'simulation'
     folder.mkdir(parents=True, exist_ok=True)
@@ -26,6 +34,8 @@ def simulate(node):
     seed = param('seed', 42)
     name = (f'delay{state_delay}-{input_delay}_seed{seed}_'
             + datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
+    if filename:
+        name = f'{Path(filename).stem}_{name}'
     partial = folder / f'{controller}_{name}.csv.partial'
     sim = Gazebo(path, param('wheelbase', 0.66), param('track_width', 0.645),
                  param('wheel_radius', 0.21), param('mass', 125.0))
@@ -38,7 +48,7 @@ def simulate(node):
         with partial.open('w', newline='') as stream:
             writer = csv.writer(stream)
             writer.writerow('t,x,y,z,yaw,v,e_y,e_yaw,delta_ref,delta_actual,s,v_ref,state_step,command_step,status'.split(','))
-            for step in range(6600):
+            for step in range(steps):
                 cmd = node.exchange(step, sim.x, sim.y, sim.z, sim.yaw, v, actual, yaw_rate)
                 # 评估只使用当前真值，不能用延时后的控制器误差代替。
                 lateral, heading, _ = path.match(sim.x, sim.y, sim.yaw)
@@ -65,6 +75,9 @@ def simulate(node):
                         raise RuntimeError('仿真发出零速指令 3 s 后仍未停车')
                     distance = math.hypot(sim.x - stop_x, sim.y - stop_y)
                     node.get_logger().info(f'仿真停车位移 {distance:.3f} m，末速 {v:.4f} m/s')
+                    if filename:
+                        offset = math.dist((sim.x, sim.y), path.xy[0])
+                        node.get_logger().info(f'停车后后轴距起点 {offset:.4f} m')
                     break
                 previous_yaw = sim.yaw
                 _, _, _, v, actual = sim.advance(cmd.target_velocity, cmd.target_steering_angle)

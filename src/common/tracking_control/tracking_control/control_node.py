@@ -62,7 +62,13 @@ class ControlNode(Node):
         scale = self.param('path_scale', 18.0)
         if not all(math.isfinite(v) and v > 0 for v in (base, scale)):
             raise ValueError('轴距和轨迹尺度必须是有限正数')
-        path = ReferencePath(figure_eight(scale))
+        filename = self.param('trajectory_file', '')
+        if filename:
+            from tracking_planning.site import load_site_path
+            path = load_site_path(filename)
+        else:
+            path = ReferencePath(figure_eight(scale))
+        self.expected_frame = path.frame_id
         # 不传实验参数时由算法使用自己的默认速度。
         experiment_speed = self.param('experiment_speed', Parameter.Type.DOUBLE)
         if self.mode == 'pure_pursuit':
@@ -102,6 +108,8 @@ class ControlNode(Node):
         self.last_state = state
         values = (state.x, state.y, state.yaw, state.longitudinal_velocity)
         valid = state.localization_valid and state.chassis_valid and all(map(math.isfinite, values))
+        if self.mode != 'keyboard' and self.expected_frame:
+            valid = valid and state.header.frame_id == self.expected_frame
         # 同步跟踪要求从 0 连续采样。终端联调允许中途订阅，恢复后须重新按键。
         if not valid:
             self.status = ControlCommand.FAULT

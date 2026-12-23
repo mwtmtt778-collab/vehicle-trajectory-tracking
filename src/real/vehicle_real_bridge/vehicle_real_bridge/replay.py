@@ -12,6 +12,9 @@ from tracking_interfaces.msg import ControlCommand
 
 def replay(node):
     source = Path(node.declare_parameter('csv', '').value)
+    if node.declare_parameter('site_coordinates', False).value:
+        # 显式选择场地时，回放文件必须已经转换到所选场地坐标。
+        node.frame_id = 'experiment_map'
     folder = Path.cwd() / 'results' / 'real'
     folder.mkdir(parents=True, exist_ok=True)
     output = folder / datetime.now().strftime('offline_%Y%m%d_%H%M%S_%f.csv')

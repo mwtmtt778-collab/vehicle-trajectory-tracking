@@ -1,6 +1,6 @@
 import math
 
-from .controller_base import ControllerResult, State
+from .controller_base import ControllerResult, State, approach_speed
 
 
 class PurePursuit:
@@ -20,4 +20,4 @@ class PurePursuit:
         dx, dy = self.path.target(self.lookahead) - [x, y]
         left = dy * math.cos(yaw) - dx * math.sin(yaw)
         angle = math.atan2(2 * self.wheelbase * left, dx**2 + dy**2)
-        return ControllerResult(self.speed, angle, lateral, heading, done)
+        return ControllerResult(approach_speed(self.path, self.speed), angle, lateral, heading, done)

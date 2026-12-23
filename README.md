@@ -17,11 +17,11 @@
 └── src/
     ├── common/
     │   ├── tracking_interfaces/     ROS 2 自定义消息
-    │   ├── tracking_planning/       八字参考轨迹和局部匹配
+    │   ├── tracking_planning/       场地几何、轨迹采样和局部匹配
     │   ├── tracking_control/        统一控制节点、键盘、纯追踪和预瞄算法
     │   ├── tracking_delay/          状态、指令时延队列
     │   ├── tracking_bringup/        launch 文件和 YAML 配置
-    │   └── tracking_tools/          论文数值计算和绘图
+    │   └── tracking_tools/          定位采集、起点对准、轨迹编辑和论文绘图
     ├── simulation/
     │   ├── vehicle_description/     生成 FR-07 Pro 的 SDF 模型
     │   ├── vehicle_gazebo/          Fortress 服务、插件、可视化
@@ -45,7 +45,7 @@
 
 ## 构建与启动示例
 
-请从仓库根目录执行。下列命令使用系统 Python 包，避免用户目录中的 NumPy 与系统 SciPy 版本冲突。完整构建需要 ROS 2 Humble、colcon、NumPy、SciPy、Matplotlib、Fortress 开发库及 DART 插件、Qt5 Widgets 和 OpenGL/GLU 开发库。只运行离线回放时可跳过仿真包。
+请从仓库根目录执行。下列命令使用系统 Python 包，避免用户目录中的 NumPy 与系统 SciPy 版本冲突。完整构建需要 ROS 2 Humble、colcon、NumPy、SciPy、Matplotlib、OpenCV、PyYAML、PyQt5、Fortress 开发库及 DART 插件、Qt5 Widgets 和 OpenGL/GLU 开发库。只运行离线回放时可跳过仿真包。
 
 ```bash
 export PYTHONNOUSERSITE=1
@@ -64,7 +64,7 @@ colcon test --return-code-on-test-failure
 colcon test-result --verbose
 ```
 
-本次完整工作空间共 18 项测试。仅看到包完成构建不能说明测试已执行，应核对最终测试项数。当前测试不包含实车控制。
+本次完整工作空间共 33 项测试。仅看到包完成构建不能说明测试已执行，应核对最终测试项数。当前测试不包含实车控制。
 
 <a id="keyboard"></a>
 
@@ -123,6 +123,17 @@ ros2 run tracking_control control_node --ros-args -p controller:=keyboard
 
 [现场只读检查清单](tools/实车状态检查.md) · [同步和异步、观察 ROS 话题](tools/同步与异步.md)
 
+### 场地采集与轨迹设计
+
+[图文使用说明](tools/使用说明.md) 介绍边界录制、轨迹编辑与仿真。[场地采集与轨迹设计详解](tools/场地采集与轨迹设计.md) 说明起点对准、数据格式、坐标系和检查范围。在有桌面的车载机上用 `ros2 run tracking_tools gps_recorder --gui` 打开采集窗口，或从编辑器点击“采集边界”。以下使用合成边界。在编辑器中左键拖动轨迹，右键选起点。点击“导出三条轨迹”后关闭窗口，执行下一行启动仿真。
+
+```bash
+ros2 run tracking_tools trajectory_editor --input tools/examples/demo_boundary.csv --site maps/demo
+ros2 launch tracking_bringup simulation.launch.py site:=demo trajectory:=circle controller:=pure_pursuit live:=true
+```
+
+加上 `--export` 可无窗口导出。结果位于 `maps/demo/`。场地轨迹在终点前按剩余弧长减速。此处的单圈自动运行仅限仿真，`gps_recorder` 和 `align_start` 都只读定位。
+
 ### 仿真
 
 ```bash
@@ -160,13 +171,14 @@ CSV 需包含 `t,x,y,yaw,v`，可附带 `z,delta_actual,yaw_rate`。时间单位
 | --- | --- | --- |
 | `vehicle` | `fr07` | [车体参数](src/common/tracking_bringup/config/vehicles/fr07.yaml)，质心和侧偏刚度等仍为估计值 |
 | `controller` | `keyboard`（仅仿真）、`pure_pursuit`、`preview` | [前视距离或预瞄权重](src/common/tracking_bringup/config/controllers/) |
-| `trajectory` | `figure_eight` | [八字尺度](src/common/tracking_bringup/config/trajectories/figure_eight.yaml) |
+| `site` | 省略或场地名 | 例如 `site:=demo` 读取 `maps/demo`，也可传绝对路径 |
+| `trajectory` | `circle`、`rounded_rectangle`、`figure_eight` | 无场地时只支持[原始八字](src/common/tracking_bringup/config/trajectories/figure_eight.yaml) |
 | `speed` | 可省略，或 2、2.2、4、5 | 自动跟踪的可选实验速度，单位 m/s |
 | `experiment` | 1、2 | [时延上限和随机种子](src/common/tracking_bringup/config/experiments/) |
 
 实验 1 和 2 代表通信时延设置。做论文对照时，两次均需显式选择 `controller:=preview`，并保持速度、轨迹、模型和增益一致。实验 2 的默认上限是状态 2 步、指令 3 步，属于示例参数。实验 3 只是配置占位，启动入口未开放。
 
-PID、圆角矩形、预测转角序列补偿、事件触发、厂家驱动接入和实车安全联锁尚未实现。待车载机核实数据后再加入在线适配器。
+PID、预测转角序列补偿、事件触发、厂家驱动接入和实车安全联锁尚未实现。待车载机核实数据后再加入在线适配器。
 
 [论文复现脚本](src/common/tracking_tools/tracking_tools/paper2020.py) 可在加载工作空间后用 `python3 -m tracking_tools.paper2020` 运行。
 
@@ -174,7 +186,7 @@ PID、圆角矩形、预测转角序列补偿、事件触发、厂家驱动接�
 
 ## 新电脑如何部署？
 
-以下步骤适用于 **Ubuntu 22.04 + ROS 2 Humble** 的车载电脑。只编译 `src/common` 和 `src/real`，无需 Gazebo、Qt 或三维显示环境。下列命令在同一个 Bash 终端依次执行。
+以下步骤适用于 **Ubuntu 22.04 + ROS 2 Humble** 的车载电脑。只编译 `src/common` 和 `src/real`，无需 Gazebo 或三维显示环境。图形编辑器使用 PyQt5，采集和对准仅需终端。下列命令在同一个 Bash 终端依次执行。
 
 > **本节验证的是离线环境。** 目前可从 CSV 读取后轴位姿并计算控制指令。厂家驱动、在线 GNSS 转换和实车安全联锁尚未接入。完成部署后仍不能直接控制车辆。
 
@@ -232,7 +244,7 @@ colcon test --base-paths src/common src/real --return-code-on-test-failure
 colcon test-result --verbose
 ```
 
-当前车载机子集有 17 项测试。下面生成三帧合成数据，检查状态输入、控制器与结果写入，无需连接任何硬件。
+当前车载机子集有 32 项测试。下面生成三帧合成数据，检查状态输入、控制器与结果写入，无需连接任何硬件。
 
 ```bash
 sample=$(mktemp --suffix=.csv)

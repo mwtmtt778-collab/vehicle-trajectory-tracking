@@ -11,6 +11,7 @@ setup(
         ('share/' + package_name, ['package.xml']),
     ],
     install_requires=['setuptools'],
+    tests_require=['pytest'],
     maintainer='robot',
     maintainer_email='robot@example.com',
     description='Reference path sampling and local path matching.',

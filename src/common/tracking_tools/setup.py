@@ -11,6 +11,11 @@ setup(
         ('share/' + package_name, ['package.xml']),
     ],
     install_requires=['setuptools'],
+    entry_points={'console_scripts': [
+        'trajectory_editor = tracking_tools.trajectory_editor:main',
+        'gps_recorder = tracking_tools.site_monitor:record',
+        'align_start = tracking_tools.site_monitor:align',
+    ]},
     tests_require=['pytest'],
     maintainer='robot',
     maintainer_email='robot@example.com',
